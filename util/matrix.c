@@ -163,3 +163,106 @@ void matrix_invert(float out[static 9], float m[static 9]) {
 	};
 	memcpy(out, result, sizeof(result));
 }
+
+void wlr_matrix4_identity(float mat[static 16]) {
+	static const float identity[16] = {
+		1.0f, 0.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f, 0.0f,
+		0.0f, 0.0f, 1.0f, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f,
+	};
+	memcpy(mat, identity, sizeof(identity));
+}
+
+void wlr_matrix4_multiply(float mat[static 16], const float a[static 16],
+		const float b[static 16]) {
+	float product[16];
+
+	product[0] = a[0]*b[0] + a[1]*b[4] + a[2]*b[8] + a[3]*b[12];
+	product[1] = a[0]*b[1] + a[1]*b[5] + a[2]*b[9] + a[3]*b[13];
+	product[2] = a[0]*b[2] + a[1]*b[6] + a[2]*b[10] + a[3]*b[14];
+	product[3] = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3]*b[15];
+
+	product[4] = a[4]*b[0] + a[5]*b[4] + a[6]*b[8] + a[7]*b[12];
+	product[5] = a[4]*b[1] + a[5]*b[5] + a[6]*b[9] + a[7]*b[13];
+	product[6] = a[4]*b[2] + a[5]*b[6] + a[6]*b[10] + a[7]*b[14];
+	product[7] = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7]*b[15];
+
+	product[8] = a[8]*b[0] + a[9]*b[4] + a[10]*b[8] + a[11]*b[12];
+	product[9] = a[8]*b[1] + a[9]*b[5] + a[10]*b[9] + a[11]*b[13];
+	product[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10] + a[11]*b[14];
+	product[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11]*b[15];
+
+	product[12] = a[12]*b[0] + a[13]*b[4] + a[14]*b[8] + a[15]*b[12];
+	product[13] = a[12]*b[1] + a[13]*b[5] + a[14]*b[9] + a[15]*b[13];
+	product[14] = a[12]*b[2] + a[13]*b[6] + a[14]*b[10] + a[15]*b[14];
+	product[15] = a[12]*b[3] + a[13]*b[7] + a[14]*b[11] + a[15]*b[15];
+
+	memcpy(mat, product, sizeof(product));
+}
+
+void wlr_matrix4_translate(float mat[static 16], float x, float y, float z) {
+	float translate[16] = {
+		1.0f, 0.0f, 0.0f, x,
+		0.0f, 1.0f, 0.0f, y,
+		0.0f, 0.0f, 1.0f, z,
+		0.0f, 0.0f, 0.0f, 1.0f,
+	};
+	wlr_matrix4_multiply(mat, mat, translate);
+}
+
+void wlr_matrix4_scale(float mat[static 16], float x, float y, float z) {
+	float scale[16] = {
+		x,    0.0f, 0.0f, 0.0f,
+		0.0f, y,    0.0f, 0.0f,
+		0.0f, 0.0f, z,    0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f,
+	};
+	wlr_matrix4_multiply(mat, mat, scale);
+}
+
+void wlr_matrix4_from_mat3(float out[static 16], const float in[static 9]) {
+	const float mat4[16] = {
+		in[0], in[1], 0.0f, in[2],
+		in[3], in[4], 0.0f, in[5],
+		0.0f,  0.0f,  1.0f, 0.0f,
+		in[6], in[7], 0.0f, in[8],
+	};
+	memcpy(out, mat4, sizeof(mat4));
+}
+
+void wlr_matrix4_transform_output(float mat[static 16],
+		enum wl_output_transform transform, int width, int height) {
+	wlr_matrix4_identity(mat);
+
+	switch (transform) {
+	case WL_OUTPUT_TRANSFORM_NORMAL:
+		break;
+	case WL_OUTPUT_TRANSFORM_90:
+		mat[0] = 0.0f; mat[1] = -1.0f; mat[3] = height;
+		mat[4] = 1.0f; mat[5] = 0.0f;  mat[7] = 0.0f;
+		break;
+	case WL_OUTPUT_TRANSFORM_180:
+		mat[0] = -1.0f; mat[3] = width;
+		mat[5] = -1.0f; mat[7] = height;
+		break;
+	case WL_OUTPUT_TRANSFORM_270:
+		mat[0] = 0.0f; mat[1] = 1.0f; mat[3] = 0.0f;
+		mat[4] = -1.0f; mat[5] = 0.0f; mat[7] = width;
+		break;
+	case WL_OUTPUT_TRANSFORM_FLIPPED:
+		mat[0] = -1.0f; mat[3] = width;
+		break;
+	case WL_OUTPUT_TRANSFORM_FLIPPED_90:
+		mat[0] = 0.0f; mat[1] = 1.0f; mat[3] = 0.0f;
+		mat[4] = 1.0f; mat[5] = 0.0f; mat[7] = 0.0f;
+		break;
+	case WL_OUTPUT_TRANSFORM_FLIPPED_180:
+		mat[5] = -1.0f; mat[7] = height;
+		break;
+	case WL_OUTPUT_TRANSFORM_FLIPPED_270:
+		mat[0] = 0.0f; mat[1] = -1.0f; mat[3] = height;
+		mat[4] = -1.0f; mat[5] = 0.0f; mat[7] = width;
+		break;
+	}
+}

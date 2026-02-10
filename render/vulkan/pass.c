@@ -774,11 +774,6 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 	wlr_render_texture_options_get_dst_box(options, &dst_box);
 	float alpha = wlr_render_texture_options_get_alpha(options);
 
-	float proj[9], matrix[9];
-	wlr_matrix_identity(proj);
-	wlr_matrix_project_box(matrix, &dst_box, options->transform, proj);
-	wlr_matrix_multiply(matrix, pass->projection, matrix);
-
 	struct wlr_vk_vert_pcr_data vert_pcr_data = {
 		.uv_off = {
 			src_box.x / options->texture->width,
@@ -789,7 +784,15 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 			src_box.height / options->texture->height,
 		},
 	};
-	encode_proj_matrix(matrix, vert_pcr_data.mat4);
+	if (options->transform_matrix != NULL) {
+		memcpy(vert_pcr_data.mat4, options->transform_matrix, sizeof(vert_pcr_data.mat4));
+	} else {
+		float proj[9], matrix[9];
+		wlr_matrix_identity(proj);
+		wlr_matrix_project_box(matrix, &dst_box, options->transform, proj);
+		wlr_matrix_multiply(matrix, pass->projection, matrix);
+		encode_proj_matrix(matrix, vert_pcr_data.mat4);
+	}
 
 	enum wlr_color_transfer_function tf = options->transfer_function;
 	if (tf == 0) {

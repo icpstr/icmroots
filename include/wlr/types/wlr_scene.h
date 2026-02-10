@@ -188,6 +188,9 @@ struct wlr_scene_buffer {
 	struct wlr_scene_output *primary_output;
 
 	float opacity;
+	bool has_transform_matrix;
+	float transform_matrix[16];
+	struct wlr_box transform_matrix_box;
 	enum wlr_scale_filter_mode filter_mode;
 	struct wlr_fbox src_box;
 	int dst_width, dst_height;
@@ -545,6 +548,17 @@ void wlr_scene_buffer_set_dest_size(struct wlr_scene_buffer *scene_buffer,
  */
 void wlr_scene_buffer_set_transform(struct wlr_scene_buffer *scene_buffer,
 	enum wl_output_transform transform);
+
+/**
+ * Set a 4x4 transform matrix in clip-space for this buffer.
+ */
+void wlr_scene_buffer_set_transform_matrix(struct wlr_scene_buffer *scene_buffer,
+	const float matrix[16]);
+
+/**
+ * Clear the transform matrix for this buffer.
+ */
+void wlr_scene_buffer_clear_transform_matrix(struct wlr_scene_buffer *scene_buffer);
 
 /**
 * Sets the opacity of this buffer

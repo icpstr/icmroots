@@ -21,6 +21,7 @@
 #include "util/time.h"
 
 #include "common_vert_src.h"
+#include "common_mat4_vert_src.h"
 #include "quad_frag_src.h"
 #include "tex_rgba_frag_src.h"
 #include "tex_rgbx_frag_src.h"
@@ -219,6 +220,9 @@ static void gles2_destroy(struct wlr_renderer *wlr_renderer) {
 	glDeleteProgram(renderer->shaders.tex_rgba.program);
 	glDeleteProgram(renderer->shaders.tex_rgbx.program);
 	glDeleteProgram(renderer->shaders.tex_ext.program);
+	glDeleteProgram(renderer->shaders.tex_rgba_mat4.program);
+	glDeleteProgram(renderer->shaders.tex_rgbx_mat4.program);
+	glDeleteProgram(renderer->shaders.tex_ext_mat4.program);
 	pop_gles2_debug(renderer);
 
 	if (renderer->exts.KHR_debug) {
@@ -652,6 +656,7 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
 	renderer->shaders.tex_rgba.tex = glGetUniformLocation(prog, "tex");
 	renderer->shaders.tex_rgba.alpha = glGetUniformLocation(prog, "alpha");
 	renderer->shaders.tex_rgba.pos_attrib = glGetAttribLocation(prog, "pos");
+	renderer->shaders.tex_rgba.proj_is_mat4 = false;
 
 	renderer->shaders.tex_rgbx.program = prog =
 		link_program(renderer, common_vert_src, tex_rgbx_frag_src);
@@ -663,6 +668,7 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
 	renderer->shaders.tex_rgbx.tex = glGetUniformLocation(prog, "tex");
 	renderer->shaders.tex_rgbx.alpha = glGetUniformLocation(prog, "alpha");
 	renderer->shaders.tex_rgbx.pos_attrib = glGetAttribLocation(prog, "pos");
+	renderer->shaders.tex_rgbx.proj_is_mat4 = false;
 
 	if (renderer->exts.OES_egl_image_external) {
 		renderer->shaders.tex_ext.program = prog =
@@ -675,6 +681,45 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
 		renderer->shaders.tex_ext.tex = glGetUniformLocation(prog, "tex");
 		renderer->shaders.tex_ext.alpha = glGetUniformLocation(prog, "alpha");
 		renderer->shaders.tex_ext.pos_attrib = glGetAttribLocation(prog, "pos");
+		renderer->shaders.tex_ext.proj_is_mat4 = false;
+	}
+
+	renderer->shaders.tex_rgba_mat4.program = prog =
+		link_program(renderer, common_mat4_vert_src, tex_rgba_frag_src);
+	if (!renderer->shaders.tex_rgba_mat4.program) {
+		goto error;
+	}
+	renderer->shaders.tex_rgba_mat4.proj = glGetUniformLocation(prog, "proj");
+	renderer->shaders.tex_rgba_mat4.tex_proj = glGetUniformLocation(prog, "tex_proj");
+	renderer->shaders.tex_rgba_mat4.tex = glGetUniformLocation(prog, "tex");
+	renderer->shaders.tex_rgba_mat4.alpha = glGetUniformLocation(prog, "alpha");
+	renderer->shaders.tex_rgba_mat4.pos_attrib = glGetAttribLocation(prog, "pos");
+	renderer->shaders.tex_rgba_mat4.proj_is_mat4 = true;
+
+	renderer->shaders.tex_rgbx_mat4.program = prog =
+		link_program(renderer, common_mat4_vert_src, tex_rgbx_frag_src);
+	if (!renderer->shaders.tex_rgbx_mat4.program) {
+		goto error;
+	}
+	renderer->shaders.tex_rgbx_mat4.proj = glGetUniformLocation(prog, "proj");
+	renderer->shaders.tex_rgbx_mat4.tex_proj = glGetUniformLocation(prog, "tex_proj");
+	renderer->shaders.tex_rgbx_mat4.tex = glGetUniformLocation(prog, "tex");
+	renderer->shaders.tex_rgbx_mat4.alpha = glGetUniformLocation(prog, "alpha");
+	renderer->shaders.tex_rgbx_mat4.pos_attrib = glGetAttribLocation(prog, "pos");
+	renderer->shaders.tex_rgbx_mat4.proj_is_mat4 = true;
+
+	if (renderer->exts.OES_egl_image_external) {
+		renderer->shaders.tex_ext_mat4.program = prog =
+			link_program(renderer, common_mat4_vert_src, tex_external_frag_src);
+		if (!renderer->shaders.tex_ext_mat4.program) {
+			goto error;
+		}
+		renderer->shaders.tex_ext_mat4.proj = glGetUniformLocation(prog, "proj");
+		renderer->shaders.tex_ext_mat4.tex_proj = glGetUniformLocation(prog, "tex_proj");
+		renderer->shaders.tex_ext_mat4.tex = glGetUniformLocation(prog, "tex");
+		renderer->shaders.tex_ext_mat4.alpha = glGetUniformLocation(prog, "alpha");
+		renderer->shaders.tex_ext_mat4.pos_attrib = glGetAttribLocation(prog, "pos");
+		renderer->shaders.tex_ext_mat4.proj_is_mat4 = true;
 	}
 
 	pop_gles2_debug(renderer);

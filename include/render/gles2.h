@@ -35,6 +35,7 @@ struct wlr_gles2_tex_shader {
 	GLint tex;
 	GLint alpha;
 	GLint pos_attrib;
+	bool proj_is_mat4;
 };
 
 struct wlr_gles2_renderer {
@@ -83,6 +84,9 @@ struct wlr_gles2_renderer {
 		struct wlr_gles2_tex_shader tex_rgba;
 		struct wlr_gles2_tex_shader tex_rgbx;
 		struct wlr_gles2_tex_shader tex_ext;
+		struct wlr_gles2_tex_shader tex_rgba_mat4;
+		struct wlr_gles2_tex_shader tex_rgbx_mat4;
+		struct wlr_gles2_tex_shader tex_ext_mat4;
 	} shaders;
 
 	struct wl_list buffers; // wlr_gles2_buffer.link

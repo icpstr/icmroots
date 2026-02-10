@@ -46,4 +46,24 @@ void matrix_projection(float mat[static 9], int width, int height,
  */
 void matrix_invert(float out[static 9], float m[static 9]);
 
+/** Writes the identity matrix into mat (4x4) */
+void wlr_matrix4_identity(float mat[static 16]);
+
+/** mat ← a × b (4x4) */
+void wlr_matrix4_multiply(float mat[static 16], const float a[static 16],
+	const float b[static 16]);
+
+/** Writes a 3D translation matrix to mat of magnitude (x, y, z) */
+void wlr_matrix4_translate(float mat[static 16], float x, float y, float z);
+
+/** Writes a 3D scale matrix to mat of magnitude (x, y, z) */
+void wlr_matrix4_scale(float mat[static 16], float x, float y, float z);
+
+/** Convert a 3x3 row-major matrix into a 4x4 row-major matrix */
+void wlr_matrix4_from_mat3(float out[static 16], const float in[static 9]);
+
+/** Writes a 2D transform matrix for the specified output transform */
+void wlr_matrix4_transform_output(float mat[static 16],
+	enum wl_output_transform transform, int width, int height);
+
 #endif

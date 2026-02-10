@@ -97,6 +97,9 @@ struct wlr_render_texture_options {
 	const pixman_region32_t *clip;
 	/* Transform applied to the source texture */
 	enum wl_output_transform transform;
+	/* Optional 4x4 transform matrix in clip-space (row-major). When set, this
+	 * overrides dst_box positioning and output transforms for geometry. */
+	const float *transform_matrix;
 	/* Filtering */
 	enum wlr_scale_filter_mode filter_mode;
 	/* Blend mode */

@@ -133,6 +133,10 @@ static void set_proj_matrix(GLint loc, float proj[9], const struct wlr_box *box)
 	glUniformMatrix3fv(loc, 1, GL_FALSE, gl_matrix);
 }
 
+static void set_proj_matrix4(GLint loc, const float proj[16]) {
+	glUniformMatrix4fv(loc, 1, GL_FALSE, proj);
+}
+
 static void set_tex_matrix(GLint loc, enum wl_output_transform trans,
 		const struct wlr_fbox *box) {
 	float tex_matrix[9];
@@ -171,20 +175,21 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 	struct wlr_gles2_texture *texture = gles2_get_texture(options->texture);
 
 	struct wlr_gles2_tex_shader *shader = NULL;
+	bool use_mat4 = options->transform_matrix != NULL;
 
 	switch (texture->target) {
 	case GL_TEXTURE_2D:
 		if (texture->has_alpha) {
-			shader = &renderer->shaders.tex_rgba;
+			shader = use_mat4 ? &renderer->shaders.tex_rgba_mat4 : &renderer->shaders.tex_rgba;
 		} else {
-			shader = &renderer->shaders.tex_rgbx;
+			shader = use_mat4 ? &renderer->shaders.tex_rgbx_mat4 : &renderer->shaders.tex_rgbx;
 		}
 		break;
 	case GL_TEXTURE_EXTERNAL_OES:
 		// EGL_EXT_image_dma_buf_import_modifiers requires
 		// GL_OES_EGL_image_external
 		assert(renderer->exts.OES_egl_image_external);
-		shader = &renderer->shaders.tex_ext;
+		shader = use_mat4 ? &renderer->shaders.tex_ext_mat4 : &renderer->shaders.tex_ext;
 		break;
 	default:
 		abort();
@@ -244,7 +249,11 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 
 	glUniform1i(shader->tex, 0);
 	glUniform1f(shader->alpha, alpha);
-	set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
+	if (use_mat4) {
+		set_proj_matrix4(shader->proj, options->transform_matrix);
+	} else {
+		set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
+	}
 	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
 
 	render(&dst_box, options->clip, shader->pos_attrib);

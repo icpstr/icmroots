@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wlr/backend.h>
@@ -878,6 +879,8 @@ struct wlr_scene_buffer *wlr_scene_buffer_create(struct wlr_scene_tree *parent,
 	wl_list_init(&scene_buffer->buffer_release.link);
 	wl_list_init(&scene_buffer->renderer_destroy.link);
 	scene_buffer->opacity = 1;
+	scene_buffer->has_transform_matrix = false;
+	scene_buffer->transform_matrix_box = (struct wlr_box){0};
 
 	scene_buffer_set_buffer(scene_buffer, buffer);
 	scene_node_update(&scene_buffer->node, NULL);
@@ -1109,6 +1112,88 @@ void wlr_scene_buffer_set_transform(struct wlr_scene_buffer *scene_buffer,
 	scene_node_update(&scene_buffer->node, NULL);
 }
 
+static void scene_buffer_update_transform_matrix_box(
+		struct wlr_scene_buffer *scene_buffer) {
+	int width = scene_buffer->dst_width > 0 ?
+		scene_buffer->dst_width : scene_buffer->buffer_width;
+	int height = scene_buffer->dst_height > 0 ?
+		scene_buffer->dst_height : scene_buffer->buffer_height;
+
+	float min_x = 0.0f;
+	float min_y = 0.0f;
+	float max_x = 0.0f;
+	float max_y = 0.0f;
+	bool first = true;
+
+	float corners[4][2] = {
+		{0.0f, 0.0f},
+		{(float)width, 0.0f},
+		{(float)width, (float)height},
+		{0.0f, (float)height},
+	};
+
+	for (size_t i = 0; i < 4; i++) {
+		float x = corners[i][0];
+		float y = corners[i][1];
+		const float *m = scene_buffer->transform_matrix;
+		float tx = m[0] * x + m[1] * y + m[3];
+		float ty = m[4] * x + m[5] * y + m[7];
+		float tw = m[12] * x + m[13] * y + m[15];
+		if (tw != 0.0f) {
+			tx /= tw;
+			ty /= tw;
+		}
+
+		if (first) {
+			min_x = max_x = tx;
+			min_y = max_y = ty;
+			first = false;
+		} else {
+			if (tx < min_x) min_x = tx;
+			if (ty < min_y) min_y = ty;
+			if (tx > max_x) max_x = tx;
+			if (ty > max_y) max_y = ty;
+		}
+	}
+
+	int x0 = (int)floorf(min_x);
+	int y0 = (int)floorf(min_y);
+	int x1 = (int)ceilf(max_x);
+	int y1 = (int)ceilf(max_y);
+
+	if (x1 < x0) x1 = x0;
+	if (y1 < y0) y1 = y0;
+
+	scene_buffer->transform_matrix_box = (struct wlr_box){
+		.x = x0,
+		.y = y0,
+		.width = x1 - x0,
+		.height = y1 - y0,
+	};
+}
+
+void wlr_scene_buffer_set_transform_matrix(struct wlr_scene_buffer *scene_buffer,
+		const float matrix[16]) {
+	if (matrix == NULL) {
+		return;
+	}
+
+	memcpy(scene_buffer->transform_matrix, matrix, sizeof(scene_buffer->transform_matrix));
+	scene_buffer->has_transform_matrix = true;
+	scene_buffer_update_transform_matrix_box(scene_buffer);
+	scene_node_update(&scene_buffer->node, NULL);
+}
+
+void wlr_scene_buffer_clear_transform_matrix(struct wlr_scene_buffer *scene_buffer) {
+	if (!scene_buffer->has_transform_matrix) {
+		return;
+	}
+
+	scene_buffer->has_transform_matrix = false;
+	scene_buffer->transform_matrix_box = (struct wlr_box){0};
+	scene_node_update(&scene_buffer->node, NULL);
+}
+
 void wlr_scene_buffer_send_frame_done(struct wlr_scene_buffer *scene_buffer,
 		struct wlr_scene_frame_done_event *event) {
 	if (!pixman_region32_empty(&scene_buffer->node.visible)) {
@@ -1213,6 +1298,11 @@ void scene_node_get_size(struct wlr_scene_node *node, int *width, int *height) {
 		break;
 	case WLR_SCENE_NODE_BUFFER:;
 		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
+		if (scene_buffer->has_transform_matrix) {
+			*width = scene_buffer->transform_matrix_box.width;
+			*height = scene_buffer->transform_matrix_box.height;
+			break;
+		}
 		if (scene_buffer->dst_width > 0 && scene_buffer->dst_height > 0) {
 			*width = scene_buffer->dst_width;
 			*height = scene_buffer->dst_height;
@@ -1462,6 +1552,15 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 		.y = y,
 	};
 	scene_node_get_size(node, &dst_box.width, &dst_box.height);
+	if (node->type == WLR_SCENE_NODE_BUFFER) {
+		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
+		if (scene_buffer->has_transform_matrix) {
+			dst_box.x = x + scene_buffer->transform_matrix_box.x;
+			dst_box.y = y + scene_buffer->transform_matrix_box.y;
+			dst_box.width = scene_buffer->transform_matrix_box.width;
+			dst_box.height = scene_buffer->transform_matrix_box.height;
+		}
+	}
 	transform_output_box(&dst_box, data);
 
 	pixman_region32_t opaque;
@@ -1490,6 +1589,39 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 		break;
 	case WLR_SCENE_NODE_BUFFER:;
 		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
+		const float *transform_matrix = NULL;
+		float clip_matrix[16];
+		if (scene_buffer->has_transform_matrix) {
+			float proj3[9];
+			matrix_projection(proj3, data->trans_width, data->trans_height,
+				WL_OUTPUT_TRANSFORM_FLIPPED_180);
+			float proj4[16];
+			wlr_matrix4_from_mat3(proj4, proj3);
+
+			float logical_to_buffer[16];
+			wlr_matrix4_identity(logical_to_buffer);
+			wlr_matrix4_scale(logical_to_buffer, data->scale, data->scale, 1.0f);
+			float transform4[16];
+			wlr_matrix4_transform_output(transform4,
+				wlr_output_transform_invert(data->transform),
+				data->trans_width, data->trans_height);
+			wlr_matrix4_multiply(logical_to_buffer, transform4, logical_to_buffer);
+
+			float node_matrix[16];
+			wlr_matrix4_identity(node_matrix);
+			wlr_matrix4_translate(node_matrix, x, y, 0.0f);
+			wlr_matrix4_multiply(node_matrix, node_matrix, scene_buffer->transform_matrix);
+			int buf_width = scene_buffer->dst_width > 0 ?
+				scene_buffer->dst_width : scene_buffer->buffer_width;
+			int buf_height = scene_buffer->dst_height > 0 ?
+				scene_buffer->dst_height : scene_buffer->buffer_height;
+			wlr_matrix4_scale(node_matrix, (float)buf_width, (float)buf_height, 1.0f);
+
+			float temp[16];
+			wlr_matrix4_multiply(temp, logical_to_buffer, node_matrix);
+			wlr_matrix4_multiply(clip_matrix, proj4, temp);
+			transform_matrix = clip_matrix;
+		}
 
 		if (scene_buffer->is_single_pixel_buffer) {
 			// Render the buffer as a rect, this is likely to be more efficient
@@ -1514,9 +1646,11 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			break;
 		}
 
-		enum wl_output_transform transform =
-			wlr_output_transform_invert(scene_buffer->transform);
-		transform = wlr_output_transform_compose(transform, data->transform);
+		enum wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
+		if (!scene_buffer->has_transform_matrix) {
+			transform = wlr_output_transform_invert(scene_buffer->transform);
+			transform = wlr_output_transform_compose(transform, data->transform);
+		}
 
 		struct wlr_color_primaries primaries = {0};
 		if (scene_buffer->primaries != 0) {
@@ -1535,6 +1669,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			.src_box = scene_buffer->src_box,
 			.dst_box = dst_box,
 			.transform = transform,
+			.transform_matrix = transform_matrix,
 			.clip = &render_region,
 			.alpha = &scene_buffer->opacity,
 			.filter_mode = scene_buffer->filter_mode,
